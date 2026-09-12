@@ -20,7 +20,10 @@ CREATE TABLE IF NOT EXISTS lq_members (
   note TEXT DEFAULT '',
   no_purchase BOOLEAN DEFAULT FALSE,
   store_purchase_date TEXT,
-  line_user_id TEXT
+  line_user_id TEXT,
+  -- 加入区分（2期生の追加募集で入った人を既存メンバーと区別する）
+  is_additional BOOLEAN NOT NULL DEFAULT FALSE,
+  joined_date TEXT
 );
 
 -- 2. lq_weekly_inputs テーブル
@@ -98,6 +101,21 @@ CREATE TABLE IF NOT EXISTS lq_app_config (
 );
 
 -- ================================================================
+-- 既存環境への後追い追加（すでに lq_members がある環境で実行する）
+-- 上の CREATE TABLE は新規構築用。稼働中のテーブルには下の2文を流す。
+-- NOT NULL DEFAULT FALSE なので、既存メンバーは自動的に「既存」側で埋まる。
+-- ※ HTML を公開する前に必ずこの2文を実行する。逆順だとメンバー保存が失敗する。
+-- ================================================================
+ALTER TABLE lq_members ADD COLUMN IF NOT EXISTS is_additional BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE lq_members ADD COLUMN IF NOT EXISTS joined_date TEXT;
+
+-- 追加後の確認（total と existing が一致し、joined_filled が 0 なら成功）
+-- SELECT count(*) AS total,
+--        count(*) FILTER (WHERE is_additional = false) AS existing,
+--        count(joined_date) AS joined_filled
+-- FROM lq_members;
+
+-- ================================================================
 -- RLS（Row Level Security）設定
 -- 認証済みユーザー（管理者）のみ全操作可
 -- ※ anon key を HTML に埋め込む前提のため、RLS 有効化は必須
@@ -157,3 +175,7 @@ ON CONFLICT (key) DO NOTHING;
 -- DROP TABLE IF EXISTS lq_win_history;
 -- DROP TABLE IF EXISTS lq_weekly_inputs;
 -- DROP TABLE IF EXISTS lq_members;
+
+-- 加入区分の列だけを撤去する場合（入力済みの区分も消えるため通常は残す）
+-- ALTER TABLE lq_members DROP COLUMN IF EXISTS is_additional;
+-- ALTER TABLE lq_members DROP COLUMN IF EXISTS joined_date;

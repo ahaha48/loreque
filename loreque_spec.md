@@ -54,6 +54,33 @@ PAYMENTS[]  // 報酬支払い記録
 }
 ```
 
+## 加入区分（追加募集で入った人の識別）
+
+2期生の追加募集（2026-09-13 開始）で入った方を、既存の2期生と区別するための仕組み。
+
+`lq_members` に2列を持つ。
+
+| 列 | 型 | 意味 |
+|---|---|---|
+| `is_additional` | `BOOLEAN NOT NULL DEFAULT FALSE` | true=追加募集で加入 / false=既存メンバー |
+| `joined_date` | `TEXT` | 加入日 YYYYMMDD |
+
+- **列を追加してから HTML を公開する。** 逆順だと、メンバー保存が未知の列を含む upsert になり失敗する。追記用の ALTER と確認用 SELECT は `loreque_schema.sql` の「既存環境への後追い追加」節にある。
+- 既存メンバーは `NOT NULL DEFAULT FALSE` によって自動的に「既存」側で埋まる。既存データの UPDATE は不要。
+- メンバー追加モーダルのチェック「🆕 追加募集で加入」は**既定ON**。募集期間中の付け忘れを防ぐため、`openAddMember()` で毎回 true に戻し、加入日も `today()` を入れ直す（タブを開いたまま日付が変わる運用のため、読み込み時の一度きりにはしない）。
+- 加入区分の切り替えはメンバー編集モーダルで行う。
+- 冒険者リストは名前の横に「🆕 追加」バッジを出し、フィルタpillに `additional` と `existing` を持つ。`partyMatch` は未知のキーに undefined を返すため、`PARTY_DEFS` にキーを足すときは必ず分岐も足す。
+- セグメント抽出はAND条件セレクト `sf-join` を主役にする。ワンタップpill（`join_additional` / `join_existing`）は `applyPreset` には流さず専用の `applyJoinPill()` を呼び、`_segCustomFn` を null に戻してから `sf-join` を立てる。`applyPreset` と `resetSegFilters` のクリア対象リストには `sf-join` を含める（含め忘れると前の加入区分が残り、抽出結果が静かに狂う）。
+- メンバーCSVとセグメントCSVに「加入区分」「加入日」の列が入る。
+
+### 公開時の注意（版番号ガードは片方向）
+
+`APP_VERSION` は上げ続ける。DB側の `__guard__` 行が画面側の版番号より大きいと `liveData=false` になって保存が止まり、**値を下げる経路はコードにもUIにも無い**。そのため公開後の切り戻しは `git revert` ではなく、変更を打ち消した内容を新しい版番号で公開する（前に進めて直す）。やむを得ず revert する場合は、push と同時に下記を実行する。実行までツールは全タブで保存できない。
+
+```sql
+UPDATE lq_app_config SET cur_month = <戻したい版番号> WHERE key = '__guard__';
+```
+
 その他のデータ構造（MEMBERS / WEEKLY / WIN_HISTORY / PURCHASE / STORE_PURCHASES）と
 ビジネスルール（水曜発表・30日アクティブ判定・6ヶ月購入制限・同行補助モード・セグメント抽出）は
 1期生の `lorepochi_spec.md` と同一。

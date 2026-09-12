@@ -388,6 +388,10 @@ tbody tr:hover{background:rgba(255,255,255,.02);}
       <div><label class="form-label">稼働状況</label><select class="form-input" id="new-priority"><option value="1:アクティブ">アクティブ</option><option value="3:非アクティブ(未当選)">非アクティブ（未当選）</option></select></div>
       <div><label class="form-label">LINE User ID（任意）</label><input class="form-input" id="new-line-uid" placeholder="U1234...（任意）"></div>
     </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;align-items:center">
+      <div><label class="form-label">加入日</label><input class="form-input" id="new-joined-date" placeholder="20260913"></div>
+      <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text2);cursor:pointer;padding-top:18px"><input type="checkbox" id="new-is-additional" style="width:15px;height:15px" checked> 🆕 追加募集で加入</label>
+    </div>
     <div style="margin-bottom:4px"><label class="form-label">備考</label><input class="form-input" id="new-note" placeholder="5店舗以下 など"></div>
     <div class="modal-foot"><button class="btn btn-ghost" onclick="closeModal('modal-add-member')">キャンセル</button><button class="btn btn-gold" onclick="addMember()">＋ 追加</button></div>
   </div></div>
@@ -422,6 +426,10 @@ tbody tr:hover{background:rgba(255,255,255,.02);}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
       <div><label class="form-label">最終活動日</label><input class="form-input" id="edit-last-active" placeholder="20260119"></div>
       <div><label class="form-label">LINE User ID</label><input class="form-input" id="edit-line-uid" placeholder="U1234...（任意）"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;align-items:center">
+      <div><label class="form-label">加入日</label><input class="form-input" id="edit-joined-date" placeholder="20260913"></div>
+      <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text2);cursor:pointer;padding-top:18px"><input type="checkbox" id="edit-is-additional" style="width:15px;height:15px"> 🆕 追加募集で加入</label>
     </div>
     <div style="margin-bottom:4px"><label class="form-label">備考</label><input class="form-input" id="edit-note"></div>
     <div class="modal-foot"><button class="btn btn-ghost" style="border-color:rgba(224,92,110,.4);color:var(--red2)" onclick="confirmDeleteMember()">削除</button><div style="flex:1"></div><button class="btn btn-ghost" onclick="closeModal('modal-edit-member')">キャンセル</button><button class="btn btn-gold" onclick="saveEditMember()">保存</button></div>
@@ -505,7 +513,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 let supabaseClient = null;
 const STD_VENUE = 5;
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20260635; // デプロイのたびに増やす
+const APP_VERSION = 20260636; // デプロイのたびに増やす
 let staleCode = false;
 function showStaleBanner(){
   if(document.getElementById('stale-banner')) return;
@@ -663,6 +671,7 @@ function winnersPanelHtml(mo,wk,title){
 // ================================================================
 let liveData=false, wonTarget=null, wonCompanion=false;
 function today(){ const d=new Date(); return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`; }
+function isAdditional(m){ return !!(m&&m.is_additional); } // true=追加募集で加入 / false=既存メンバー
 function thisWeekWednesday(){
   const d=new Date(),day=d.getDay(); let diff;
   if(day===0) diff=-4; else if(day===1) diff=-5; else if(day===2) diff=-6; else diff=-(day-3);
@@ -838,16 +847,26 @@ function afterMemberEdit(){
   if(document.getElementById('s-segment').classList.contains('on')) runSegment();
   else renderParty();
 }
-function openAddMember(){ document.getElementById('modal-add-member').classList.add('show'); }
+function openAddMember(){
+  // タブを開いたまま日付が変わる運用のため、開くたびに当日を入れ直す
+  const jd=document.getElementById('new-joined-date'); if(jd) jd.value=today();
+  const ck=document.getElementById('new-is-additional'); if(ck) ck.checked=true; // 追加募集期間中の既定ON
+  document.getElementById('modal-add-member').classList.add('show');
+}
 function addMember(){
   const line=document.getElementById('new-line-name').value.trim();
   if(!line){ toast('⚠ LINE名は必須です'); return; }
   const maxId=Math.max(0,...MEMBERS.map(m=>m.id));
+  const jdv=(document.getElementById('new-joined-date').value||'').replace(/[^0-9]/g,'');
   MEMBERS.unshift({ id:maxId+1, line_name:line, name:document.getElementById('new-name').value.trim(),
     status:'未当選', priority:document.getElementById('new-priority').value,
     won1:null,won2:null,won3:null,last_active:null,total_reward:0, no_purchase:false,
-    note:document.getElementById('new-note').value.trim(), line_user_id:document.getElementById('new-line-uid').value.trim()||'' });
+    note:document.getElementById('new-note').value.trim(), line_user_id:document.getElementById('new-line-uid').value.trim()||'',
+    is_additional:!!document.getElementById('new-is-additional').checked, joined_date:jdv.length===8?jdv:today() });
   ['new-line-name','new-name','new-note','new-line-uid'].forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+  // 既定ONの狙いが崩れないよう、チェックと加入日は空にせず初期値へ戻す
+  const _ck=document.getElementById('new-is-additional'); if(_ck) _ck.checked=true;
+  const _jd=document.getElementById('new-joined-date'); if(_jd) _jd.value=today();
   closeModal('modal-add-member'); toast('✓ メンバーを追加しました'); sbMember(maxId+1); afterMemberEdit();
 }
 function openEditMember(id){
@@ -865,6 +884,8 @@ function openEditMember(id){
   document.getElementById('edit-line-uid').value=m.line_user_id||'';
   document.getElementById('edit-store-purchase').value=m.store_purchase_date?String(m.store_purchase_date).replace(/[^0-9]/g,''):'';
   document.getElementById('edit-no-purchase').checked=!!m.no_purchase;
+  document.getElementById('edit-is-additional').checked=!!m.is_additional;
+  document.getElementById('edit-joined-date').value=m.joined_date?String(m.joined_date).replace(/[^0-9]/g,''):'';
   document.getElementById('modal-edit-member').classList.add('show');
 }
 function saveEditMember(){
@@ -884,6 +905,9 @@ function saveEditMember(){
   const spd=document.getElementById('edit-store-purchase').value.trim().replace(/[^0-9]/g,'');
   m.store_purchase_date=spd||null;
   m.no_purchase=document.getElementById('edit-no-purchase').checked||false;
+  m.is_additional=!!document.getElementById('edit-is-additional').checked;
+  const jd2=document.getElementById('edit-joined-date').value.trim().replace(/[^0-9]/g,'');
+  m.joined_date=jd2.length===8?jd2:null;
   closeModal('modal-edit-member'); toast(`✓ ${m.name||m.line_name} の情報を更新しました`); sbMember(id); afterMemberEdit();
 }
 function confirmDeleteMember(){
@@ -955,8 +979,8 @@ function exportRewardCSV(){
   dlCSV(rows,'loreque_reward.csv'); toast('📥 報酬CSVを出力しました');
 }
 function exportMemberCSV(){
-  const rows=[['LINE名','氏名','ステータス','稼働','制限','累積報酬','支払済','ストック残','最終活動日','備考']];
-  MEMBERS.forEach(m=>rows.push([m.line_name,m.name||'',m.status||'',isActiveM(m)?'アクティブ':'非アクティブ',isRestricted(m)?'制限中':'',getAccruedReward(m.id),getPaidTotal(m.id),getStock(m.id),m.last_active?String(m.last_active).replace(/[^0-9]/g,''):'',m.note||'']));
+  const rows=[['LINE名','氏名','加入区分','加入日','ステータス','稼働','制限','累積報酬','支払済','ストック残','最終活動日','備考']];
+  MEMBERS.forEach(m=>rows.push([m.line_name,m.name||'',isAdditional(m)?'追加募集':'既存',m.joined_date?String(m.joined_date).replace(/[^0-9]/g,''):'',m.status||'',isActiveM(m)?'アクティブ':'非アクティブ',isRestricted(m)?'制限中':'',getAccruedReward(m.id),getPaidTotal(m.id),getStock(m.id),m.last_active?String(m.last_active).replace(/[^0-9]/g,''):'',m.note||'']));
   dlCSV(rows,'loreque_members.csv'); toast('📥 メンバーCSVを出力しました');
 }
 
@@ -1255,8 +1279,9 @@ function renderWeeklyBody(){
 function onWeeklySearch(v){ weeklyQ=v; renderWeeklyBody(); }
 
 // ===== パーティー一覧 =====
-const PARTY_DEFS=[['all','全員'],['active','⚡アクティブ'],['inactive','💤休止中'],['restricted','🛡制限中'],['mikousen','未当選'],['tousen','当選済']];
-function partyMatch(m,k){ if(k==='all') return true; if(k==='active') return isActiveM(m); if(k==='inactive') return !isActiveM(m);
+const PARTY_DEFS=[['all','全員'],['additional','🆕追加募集'],['existing','既存'],['active','⚡アクティブ'],['inactive','💤休止中'],['restricted','🛡制限中'],['mikousen','未当選'],['tousen','当選済']];
+function partyMatch(m,k){ if(k==='all') return true; if(k==='additional') return isAdditional(m); if(k==='existing') return !isAdditional(m);
+  if(k==='active') return isActiveM(m); if(k==='inactive') return !isActiveM(m);
   if(k==='restricted') return isRestricted(m); if(k==='mikousen') return m.status==='未当選'; if(k==='tousen') return m.status&&m.status!=='未当選'; }
 function renderParty(){
   const filters=PARTY_DEFS.map(([k,l])=>`<button class="pill ${partyFilter===k?'on':''}" onclick="setPartyFilter('${k}')">${l}<span class="n">${MEMBERS.filter(m=>partyMatch(m,k)).length}</span></button>`).join('');
@@ -1275,7 +1300,7 @@ function renderPartyBody(){
     const tt=rankTitle(m),active=isActiveM(m),stock=getStock(m.id),rest=isRestricted(m);
     const restInfo=rest?`残${getRestrictionDaysLeft(m.id)}日`:'';
     return `<tr>
-      <td data-label="冒険者"><b>${esc(m.line_name||'')}</b><div style="font-size:11px;color:var(--text3)">${esc(m.name||'—')}</div></td>
+      <td data-label="冒険者"><b>${esc(m.line_name||'')}</b>${isAdditional(m)?' <span class="badge b-reward" style="font-size:10px">🆕 追加</span>':''}<div style="font-size:11px;color:var(--text3)">${esc(m.name||'—')}</div></td>
       <td data-label="称号"><span class="badge b-reward">${tt.ic} ${tt.t}</span></td>
       <td data-label="状態">${active?'<span class="badge b-done">⚡ アクティブ</span>':'<span class="badge b-gray">💤 休止</span>'}${rest?` <span class="badge b-ail">🛡 制限 ${restInfo}</span>`:''}</td>
       <td data-label="累積G" class="g">${getAccruedReward(m.id).toLocaleString()}G</td>
@@ -1403,17 +1428,21 @@ function renderSegment(){
     ['no_last_active','最終活動日なし',''],['has_last_active','最終活動日あり','']
   ];
   const presetHtml=presets.map(([k,l,c])=>`<button class="pill" data-preset="${k}" onclick="applyPreset('${k}')" style="${c?`color:${c}`:''}">${l}</button>`).join('');
+  // 加入区分は applyPreset に流さず専用ハンドラへ。加入区分セレクトを立てる役に徹する
+  const joinPillHtml=`<button class="pill" data-preset="join_additional" onclick="applyJoinPill('additional')" style="color:var(--gold2)">🆕 追加募集のみ<span class="n">${MEMBERS.filter(isAdditional).length}</span></button>`
+    + `<button class="pill" data-preset="join_existing" onclick="applyJoinPill('existing')">既存メンバーのみ<span class="n">${MEMBERS.filter(m=>!isAdditional(m)).length}</span></button>`;
   document.getElementById('s-segment').innerHTML =
     bannerHtml()
     + ph('🎯 セグメント<span class="em">抽出</span>', 'AND条件で絞り込み → LINE一斉送信リスト（読み取り専用。出力のみ可）',
         `<div style="display:flex;gap:8px"><button class="btn btn-ghost" onclick="exportSegCSV()">📥 CSV出力</button><button class="btn btn-gold" onclick="copyLineIds()">📋 LINE名コピー</button></div>`)
-    + `<div class="dq" style="margin-bottom:14px"><div class="dq-inner"><div class="dq-head"><span class="t"><span class="pix">よく使う抽出パターン</span></span></div><div class="filters" id="seg-presets" style="margin:0">${presetHtml}</div></div></div>`
+    + `<div class="dq" style="margin-bottom:14px"><div class="dq-inner"><div class="dq-head"><span class="t"><span class="pix">よく使う抽出パターン</span></span></div><div class="filters" id="seg-presets" style="margin:0">${joinPillHtml}${presetHtml}</div></div></div>`
     + `<div class="dq" style="margin-bottom:14px"><div class="dq-inner">
         <div class="dq-head"><span class="t"><span class="pix">AND条件で絞り込み</span></span><span class="r" style="cursor:pointer" onclick="resetSegFilters()">↺ リセット</span></div>
         <div class="seg-grid">
           <div class="fld"><label>抽選ステータス</label><select class="qselect" id="sf-status" onchange="runSegment()"><option value="">すべて</option><option>未当選</option><option>1回当選済</option><option>2回当選済</option><option>3回当選済</option></select></div>
           <div class="fld"><label>稼働状況</label><select class="qselect" id="sf-priority" onchange="runSegment()"><option value="">すべて</option><option value="1:アクティブ">アクティブ</option><option value="3:非アクティブ(未当選)">非アクティブ（未当選）</option><option value="2:非アクティブ(当選済)">非アクティブ（当選済）</option></select></div>
           <div class="fld"><label>購入制限</label><select class="qselect" id="sf-restriction" onchange="runSegment()"><option value="">すべて</option><option value="restricted">制限中のみ</option><option value="free">制限なしのみ</option></select></div>
+          <div class="fld"><label>加入区分</label><select class="qselect" id="sf-join" onchange="runSegment()"><option value="">すべて</option><option value="additional">追加募集</option><option value="existing">既存メンバー</option></select></div>
           <div class="fld"><label>備考キーワード</label><input class="qinput" id="sf-note" placeholder="例: 5店舗以下" oninput="runSegment()"></div>
           <div class="fld"><label>名前・LINE名</label><input class="qinput" id="sf-name" placeholder="部分一致で検索" oninput="runSegment()"></div>
           <div class="fld"><label>最終活動日（以降）</label><input class="qinput" id="sf-active-from" placeholder="例: 20260101" oninput="runSegment()"></div>
@@ -1428,17 +1457,25 @@ function renderSegment(){
 }
 function setActivePreset(key){ document.querySelectorAll('#seg-presets .pill').forEach(p=>p.classList.toggle('on', p.dataset.preset===key)); }
 function applyPreset(key){
-  ['sf-status','sf-priority','sf-restriction','sf-note','sf-name','sf-active-from'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  ['sf-status','sf-priority','sf-restriction','sf-join','sf-note','sf-name','sf-active-from'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
   _segCustomFn=(SEG_PRESETS[key]||SEG_PRESETS.all).customFn||null; setActivePreset(key); runSegment();
 }
+// 加入区分のワンタップpill。プリセット条件は解除し、加入区分セレクトだけを立てる
+function applyJoinPill(kind){
+  ['sf-status','sf-priority','sf-restriction','sf-join','sf-note','sf-name','sf-active-from'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  _segCustomFn=null;
+  const el=document.getElementById('sf-join'); if(el) el.value=kind;
+  setActivePreset(kind==='additional'?'join_additional':'join_existing'); runSegment();
+}
 function resetSegFilters(){
-  ['sf-status','sf-priority','sf-restriction','sf-note','sf-name','sf-active-from'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  ['sf-status','sf-priority','sf-restriction','sf-join','sf-note','sf-name','sf-active-from'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
   _segCustomFn=null; setActivePreset('all'); runSegment();
 }
 function runSegment(){
   const fStatus=document.getElementById('sf-status')?.value||'';
   const fPriority=document.getElementById('sf-priority')?.value||'';
   const fRestrict=document.getElementById('sf-restriction')?.value||'';
+  const fJoin=document.getElementById('sf-join')?.value||'';
   const fNote=(document.getElementById('sf-note')?.value||'').toLowerCase();
   const fName=(document.getElementById('sf-name')?.value||'').toLowerCase();
   const fActiveFrom=(document.getElementById('sf-active-from')?.value||'').replace(/[^0-9]/g,'');
@@ -1448,6 +1485,8 @@ function runSegment(){
     if(fPriority&&calcPriority(m)!==fPriority) return false;
     if(fRestrict==='restricted'&&!isRestricted(m)) return false;
     if(fRestrict==='free'&&isRestricted(m)) return false;
+    if(fJoin==='additional'&&!isAdditional(m)) return false;
+    if(fJoin==='existing'&&isAdditional(m)) return false;
     if(fNote&&!(m.note||'').toLowerCase().includes(fNote)) return false;
     if(fName){ const hay=((m.line_name||'')+' '+(m.name||'')).toLowerCase(); if(!hay.includes(fName)) return false; }
     if(fActiveFrom){ const la=String(m.last_active||'').replace(/[^0-9]/g,'').slice(0,8); if(!la||la<fActiveFrom) return false; }
@@ -1457,6 +1496,7 @@ function runSegment(){
   if(fStatus) conds.push(`ステータス:${fStatus}`);
   if(fPriority) conds.push(`稼働:${fPriority.replace(/[0-9:]/g,'').trim()}`);
   if(fRestrict) conds.push(fRestrict==='restricted'?'制限中のみ':'制限なしのみ');
+  if(fJoin) conds.push(fJoin==='additional'?'加入区分:追加募集':'加入区分:既存メンバー');
   if(fNote) conds.push(`備考:"${fNote}"`);
   if(fName) conds.push(`名前:"${fName}"`);
   if(fActiveFrom) conds.push(`活動日:${fmtDate(fActiveFrom)}以降`);
@@ -1467,7 +1507,7 @@ function runSegment(){
   document.getElementById('seg-tbody').innerHTML=segMembers.map(m=>{
     const tt=rankTitle(m),rest=isRestricted(m),active=isActiveM(m);
     return `<tr>
-      <td data-label="LINE名" class="mono" style="font-size:12px">${esc(m.line_name||'')}</td>
+      <td data-label="LINE名" class="mono" style="font-size:12px">${esc(m.line_name||'')}${isAdditional(m)?' <span class="badge b-reward" style="font-size:10px">🆕</span>':''}</td>
       <td data-label="氏名" style="font-size:12px">${esc(m.name||'—')}</td>
       <td data-label="状態"><span class="badge b-reward">${tt.ic} ${esc(m.status||'—')}</span></td>
       <td data-label="稼働">${active?'<span class="badge b-done">⚡</span>':'<span class="badge b-gray">💤</span>'}${rest?' <span class="badge b-ail">🛡</span>':''}</td>
@@ -1485,8 +1525,8 @@ function copyLineIds(){
 function fallbackCopy(text){ const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('✓ コピーしました'); }catch(e){ toast('コピーできませんでした'); } document.body.removeChild(ta); }
 function exportSegCSV(){
   if(!segMembers.length){ toast('抽出結果がありません'); return; }
-  const rows=[['LINE名','氏名','ステータス','稼働','制限','累積G','ストック残','備考']];
-  segMembers.forEach(m=>rows.push([m.line_name,m.name||'',m.status||'',isActiveM(m)?'アクティブ':'非アクティブ',isRestricted(m)?'制限中':'',getAccruedReward(m.id),getStock(m.id),m.note||'']));
+  const rows=[['LINE名','氏名','加入区分','加入日','ステータス','稼働','制限','累積G','ストック残','備考']];
+  segMembers.forEach(m=>rows.push([m.line_name,m.name||'',isAdditional(m)?'追加募集':'既存',m.joined_date?String(m.joined_date).replace(/[^0-9]/g,''):'',m.status||'',isActiveM(m)?'アクティブ':'非アクティブ',isRestricted(m)?'制限中':'',getAccruedReward(m.id),getStock(m.id),m.note||'']));
   dlCSV(rows,'segment.csv'); toast(`📥 ${segMembers.length}名をCSV出力しました`);
 }
 function dlCSV(rows,filename){
