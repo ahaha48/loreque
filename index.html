@@ -513,7 +513,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 let supabaseClient = null;
 const STD_VENUE = 5;
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20260636; // デプロイのたびに増やす
+const APP_VERSION = 20260637; // デプロイのたびに増やす
 let staleCode = false;
 function showStaleBanner(){
   if(document.getElementById('stale-banner')) return;
@@ -1118,21 +1118,22 @@ function bannerHtml(){
 }
 function ph(title,sub,right){ return `<div class="page-header"><div><div class="page-title pix">${title}</div><div class="page-sub">${sub}</div></div>${right||''}</div>`; }
 function statCard(lbl,val,unit,sub,cls){ return `<div class="dq"><div class="dq-inner stat"><div class="lbl">${lbl}</div><div class="val ${cls}">${val}<span class="gtag">${unit}</span></div><div class="sub">${sub}</div></div></div>`; }
-function statGauge(lbl,rate,activeCount,applied){ return `<div class="dq"><div class="dq-inner stat"><div class="lbl">${lbl}</div><div class="val green">${rate}<span class="gtag">%</span></div><div class="exp"><i style="width:${rate}%"></i></div><div class="sub" style="margin-top:6px">出撃完了 ${applied}／アクティブ ${activeCount}名</div></div></div>`; }
+function statGauge(lbl,rate,activeCount,applied){ return `<div class="dq"><div class="dq-inner stat"><div class="lbl">${lbl}</div><div class="val green">${rate}<span class="gtag">%</span></div><div class="exp"><i style="width:${rate}%"></i></div><div class="sub" style="margin-top:6px">出撃あり（1店舗以上） ${applied}／アクティブ ${activeCount}名</div></div></div>`; }
 
 // ===== ギルド本部 =====
 function renderHome(){
   const venue=STD_VENUE;
   const active=MEMBERS.filter(m=>calcPriority(m)==='1:アクティブ');
-  let applied=0,rewardCount=0;
+  let rewardCount=0;
   MEMBERS.forEach(m=>{ const w=getWk(curMonth,curWeek,m.id);
-    if(w.apply>=venue) applied++;
     if(w.result_ss&&!w.won_date&&w.apply!=null&&w.apply>=venue) rewardCount++; });
   const totalStock=MEMBERS.reduce((s,m)=>s+Math.max(0,getStock(m.id)),0);
-  const rate=active.length?Math.round(applied/active.length*100):0;
-  const winners=winnersOfWeek(curMonth,curWeek);
   // 今週のうごき（応募者数／前週比／先週の結果報告数／当選者数）
-  const apCur=countApplicants(curMonth,curWeek);
+  const apCur=countApplicants(curMonth,curWeek);   // 1店舗以上の申込（制限中の申込連絡も含む）
+  // パーティー稼働の分子も応募者数と同じ「1店舗以上」に揃える（5店舗完了は「報酬発生」で別に出す）
+  const applied=apCur;
+  const rate=active.length?Math.min(100,Math.round(applied/active.length*100)):0;
+  const winners=winnersOfWeek(curMonth,curWeek);
   const prev=prevWeekOf(curMonth,curWeek);
   const apPrev=prev?countApplicants(prev.mo,prev.wk):null;
   const rrPrev=prev?countResultReports(prev.mo,prev.wk):null;
@@ -1152,7 +1153,7 @@ function renderHome(){
     + winnersPanelHtml(curMonth,curWeek,'🎉 今週の討伐者（当選者）')
     + `<div style="font-size:12px;color:var(--text2);margin:2px 2px 10px;font-weight:500">📊 今週のうごき（${curMonth}月 第${curWeek}週）</div>`
     + `<div class="grid4">
-        ${statCard('📨 今週の応募者数', apCur,'名',`${curMonth}月 第${curWeek}週`,'gold')}
+        ${statCard('📨 今週の応募者数', apCur,'名',`${curMonth}月 第${curWeek}週・1店舗以上の申込`,'gold')}
         ${statCard('📈 応募者 前週比', deltaStr,'',deltaSub,deltaCls)}
         ${statCard('📋 先週の結果報告数', rrPrev==null?'—':rrPrev,'名',prevSub,'green')}
         ${statCard('🏆 今週の当選者数', winners.length,'名',`${curMonth}月 第${curWeek}週`,'red')}
