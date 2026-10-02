@@ -513,8 +513,9 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 let supabaseClient = null;
 const STD_VENUE = 5;
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20260637; // デプロイのたびに増やす
+const APP_VERSION = 20261002; // デプロイのたびに増やす
 let staleCode = false;
+let dataVersion = null, guardBusy = false; // 最後に確認したデータ更新番号／確認の二重実行防止
 function showStaleBanner(){
   if(document.getElementById('stale-banner')) return;
   const d=document.createElement('div'); d.id='stale-banner';
@@ -522,26 +523,34 @@ function showStaleBanner(){
   d.innerHTML='⚠ 新しいバージョンが公開されています。このタブは古いため、データを守るために保存を停止しました。 <button onclick="location.reload()" style="margin-left:8px;padding:5px 14px;border:none;border-radius:6px;background:#fff;color:#c0392b;font-weight:700;cursor:pointer">今すぐ再読み込み</button>';
   document.body.appendChild(d);
 }
+// 1リクエストで「版数(__guard__)」と「データ更新番号(__data__)」を同時に確認する。
+// __data__ は DB 側トリガ（lq_version_poll_migration.sql）が保存のたびに進める。番号が変わったら再読み込み。
 async function checkGuard(){
-  if(!supabaseClient) return;
+  if(!supabaseClient || guardBusy) return;
+  guardBusy = true;
   try{
-    const {data,error}=await supabaseClient.from('lq_app_config').select('cur_month').eq('key','__guard__').maybeSingle();
+    const {data,error}=await supabaseClient.from('lq_app_config').select('key,cur_month').in('key',['__guard__','__data__']);
     if(error) return; // 通信エラー時はブロックしない（誤って正常タブを止めない）
-    const dbv=(data&&data.cur_month)||0;
+    const row=k=>(data||[]).find(r=>r.key===k);
+    const dbv=(row('__guard__')||{}).cur_month||0;
     if(dbv>APP_VERSION){ staleCode=true; liveData=false; showStaleBanner(); updateRwStatus(); }
     else if(dbv<APP_VERSION){ await supabaseClient.from('lq_app_config').upsert({key:'__guard__',cur_month:APP_VERSION},{onConflict:'key'}); }
+    const dr=row('__data__');
+    if(!dr){ if(dataVersion===null) console.warn('lq_app_config に __data__ 行がありません（lq_version_poll_migration.sql 未実行）'); return; }
+    const dv=dr.cur_month||0;
+    if(dataVersion===null) dataVersion=dv;                          // 初回は基準を取るだけ
+    else if(dv!==dataVersion){ dataVersion=dv; scheduleRtSync(); }  // 誰かの保存を検知 → 再読み込み
   }catch(e){}
+  finally{ guardBusy=false; }
 }
-// ===== リアルタイム同期（他スタッフの入力を全員の画面へ即反映）=====
-let rtChannel=null, rtTimer=null, lastLocalEdit=0, pendingSaves=0;
-function startRealtime(){
-  if(!supabaseClient || !liveData || rtChannel) return;
-  rtChannel = supabaseClient.channel('loreque-rt');
-  ['lq_weekly_inputs','lq_members','lq_win_history','lq_reward_payments','lq_purchase_results','lq_store_purchases'].forEach(t=>{
-    rtChannel.on('postgres_changes',{event:'*',schema:'public',table:t}, scheduleRtSync);
-  });
-  rtChannel.subscribe(status=>{ if(status==='SUBSCRIBED') toast('🟢 リアルタイム同期を開始しました'); });
+// 60秒ごとに確認。非表示タブは休止し、表示に戻った瞬間に1回確認する（通信量を抑える）
+function startPolling(){
+  const tick=()=>{ if(!document.hidden) checkGuard(); };
+  tick(); setInterval(tick, 60000);
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkGuard(); });
 }
+// ===== 再読み込み（他スタッフの入力を画面へ反映。更新番号の変化を checkGuard が検知して呼ぶ）=====
+let rtTimer=null, lastLocalEdit=0, pendingSaves=0;
 function scheduleRtSync(){ clearTimeout(rtTimer); rtTimer=setTimeout(rtSync, 1800); }
 async function rtSync(){
   if(!liveData || staleCode) return;
@@ -1725,13 +1734,13 @@ async function init(){
   if(!session){ showLogin(); return; }
   document.getElementById('user-email').textContent = session.user?.email || '';
   showApp();
+  await checkGuard(); // 先に更新番号の基準を取る（読み込み中に入った他人の保存を取りこぼさない）
   const ok = await loadFromSupabase();
-  if(ok) liveData=true; // 認証済み＆実データ読込成功時のみ、入力をSupabaseへ保存
+  if(ok && !staleCode) liveData=true; // 認証済み＆実データ読込成功時のみ、入力をSupabaseへ保存（古いタブは保存しない）
   toast(ok?'☁ Supabaseから実データを読み込みました（入力は自動保存されます）':'データ読み込みに失敗（権限/通信を確認）');
   hallFilter='thisweek'; go('home');
   if(liveData){ localSnapshot(); setInterval(()=>{ if(liveData) localSnapshot(); }, 1800000); } // 30分ごと静かにローカル退避
-  checkGuard(); setInterval(checkGuard, 30000); // バージョンガード（古いタブの上書き防止）
-  startRealtime(); // リアルタイム同期: 他スタッフの入力を全員の画面へ即反映（保存中・入力中は再取得を保留して入力消えを防止）
+  startPolling(); // バージョンガード＋更新番号ポーリング（古いタブの上書き防止／他スタッフの入力を最長60秒で反映。保存中・入力中は再取得を保留）
   const av=document.getElementById('app-ver'); if(av) av.textContent='v'+APP_VERSION;
 }
 init();
