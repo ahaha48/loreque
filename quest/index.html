@@ -512,8 +512,11 @@ const SUPABASE_URL = 'https://ixwrecvoqvuzzvxsafvw.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml4d3JlY3ZvcXZ1enp2eHNhZnZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ2MTMwNjYsImV4cCI6MjA5MDE4OTA2Nn0.UCCEzORa6RhR0sNyXvqv4P8nEeoVF20r3f8oTyO7Xok';
 let supabaseClient = null;
 const STD_VENUE = 5;
+// 必要出撃店舗数：2026-10-21(水)の週から6店舗（三越日本橋が追加）。それより前の週は5店舗のまま＝過去週の報酬判定は変わらない
+const VENUE_6_FROM = '20261021';
+function venueFor(mo, wk){ return getSelectedWeekWednesday(mo, wk) >= VENUE_6_FROM ? 6 : STD_VENUE; }
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20261002; // デプロイのたびに増やす
+const APP_VERSION = 20261021; // デプロイのたびに増やす
 let staleCode = false;
 let dataVersion = null, guardBusy = false; // 最後に確認したデータ更新番号／確認の二重実行防止
 function showStaleBanner(){
@@ -570,7 +573,7 @@ async function rtSync(){
 // ================================================================
 // データ（本番と同じ構造）
 // ================================================================
-const SHOPS = ['表参道','新宿','銀座本店','名古屋','大阪'];
+const SHOPS = ['表参道','新宿','銀座本店','名古屋','大阪','日本橋'];
 let MEMBERS=[], WEEKLY={}, WIN_HISTORY=[], PURCHASE={}, STORE_PURCHASES=[], PAYMENTS=[];
 let curMonth=new Date().getMonth()+1, curWeek=1;
 let availableMonths=[new Date().getMonth()+1];
@@ -612,7 +615,7 @@ function getAccruedReward(memberId){
   const firstWin=getFirstWinIdx(memberId); let count=0;
   Object.keys(WEEKLY).forEach(key=>{ const parts=key.split('-'); if(parts.length<3) return; if(parseInt(parts[2])!==memberId) return;
     const w=WEEKLY[key]; if(!w||!w.result_ss||w.won_date) return;
-    if(w.apply==null||w.apply<STD_VENUE) return;
+    if(w.apply==null||w.apply<venueFor(parseInt(parts[0]),parseInt(parts[1]))) return;
     if(m.no_purchase===true){ count++; return; }
     const weekIdx=parseInt(parts[0])*10+parseInt(parts[1]); if(weekIdx<firstWin) count++; });
   return count*1000;
@@ -744,13 +747,13 @@ function afterEdit(mid){
 function ensureWk(memberId){ const key=getWkKey(curMonth,curWeek,memberId); if(!WEEKLY[key]) WEEKLY[key]={apply:null,result_ss:false,won_date:null,won_shop:null}; return key; }
 function stepApply(memberId,delta){
   const key=ensureWk(memberId);
-  WEEKLY[key].apply=Math.max(0,Math.min(6,(WEEKLY[key].apply||0)+delta));
+  WEEKLY[key].apply=Math.max(0,Math.min(7,(WEEKLY[key].apply||0)+delta));
   const m=MEMBERS.find(x=>x.id===memberId); if(m&&WEEKLY[key].apply>0) m.last_active=curWeekWednesday();
   afterEdit(memberId);
 }
 function setApply(memberId,val){
   const key=ensureWk(memberId); const v=parseInt(val);
-  WEEKLY[key].apply=isNaN(v)?null:Math.max(0,Math.min(6,v));
+  WEEKLY[key].apply=isNaN(v)?null:Math.max(0,Math.min(7,v));
   const m=MEMBERS.find(x=>x.id===memberId); if(m&&!isNaN(v)&&v>0) m.last_active=curWeekWednesday();
   afterEdit(memberId);
 }
@@ -1131,7 +1134,7 @@ function statGauge(lbl,rate,activeCount,applied){ return `<div class="dq"><div c
 
 // ===== ギルド本部 =====
 function renderHome(){
-  const venue=STD_VENUE;
+  const venue=venueFor(curMonth,curWeek);
   const active=MEMBERS.filter(m=>calcPriority(m)==='1:アクティブ');
   let rewardCount=0;
   MEMBERS.forEach(m=>{ const w=getWk(curMonth,curWeek,m.id);
@@ -1169,7 +1172,7 @@ function renderHome(){
       </div>`
     + `<div class="grid4">
         ${statCard('💰 未払いゴールド', totalStock.toLocaleString(),'G',`受け渡し待ち ${MEMBERS.filter(m=>getStock(m.id)>0).length}名`,'gold')}
-        ${statCard('⚔ 今週の報酬発生', rewardCount,'名',`出撃5/5＋戦果報告`,'gold')}
+        ${statCard('⚔ 今週の報酬発生', rewardCount,'名',`出撃${venue}/${venue}＋戦果報告`,'gold')}
         ${statGauge('🛡 パーティー稼働', rate, active.length, applied)}
         ${statCard('🏆 累計討伐', WIN_HISTORY.length,'体',`今週 ${winners.length}体`,'red')}
       </div>
@@ -1206,7 +1209,7 @@ function questRow(m,venue,editable){
       <div class="c-apply">
         <div style="display:flex;align-items:center;gap:6px">
           <span style="font-size:10px;color:var(--text3)">出撃</span>
-          <div class="stepper"><button onclick="stepApply(${m.id},-1)">−</button><input type="number" min="0" max="6" value="${apply!=null?apply:''}" onchange="setApply(${m.id},this.value)"><button onclick="stepApply(${m.id},1)">＋</button></div>
+          <div class="stepper"><button onclick="stepApply(${m.id},-1)">−</button><input type="number" min="0" max="7" value="${apply!=null?apply:''}" onchange="setApply(${m.id},this.value)"><button onclick="stepApply(${m.id},1)">＋</button></div>
           <span style="font-size:10px;color:var(--text3)">/${venue}</span>
           ${full?'<span class="badge b-reward" style="font-size:10px">✓全店舗</span>':partial?'<span class="badge b-wait" style="font-size:10px">未達</span>':''}
         </div>
@@ -1240,7 +1243,7 @@ function questRow(m,venue,editable){
 }
 
 // ===== 今週のクエスト =====
-function weeklyCat(m){ const venue=STD_VENUE,w=getWk(curMonth,curWeek,m.id),full=w.apply!=null&&w.apply>=venue;
+function weeklyCat(m){ const venue=venueFor(curMonth,curWeek),w=getWk(curMonth,curWeek,m.id),full=w.apply!=null&&w.apply>=venue;
   if(w.won_date) return 'won'; if(w.result_ss&&full) return 'reward'; if(w.result_ss&&!full) return 'ssna'; if(full) return 'sswait'; if(w.apply!=null&&w.apply>0) return 'part'; return 'none'; }
 function weeklyPass(m){ if(weeklyFilter==='all') return true; const c=weeklyCat(m);
   if(weeklyFilter==='sswait') return c==='sswait'; if(weeklyFilter==='part') return c==='part'||c==='ssna'; return c===weeklyFilter; }
@@ -1253,7 +1256,7 @@ function renderWeekly(){
   const filters=WEEKLY_DEFS.map(([k,l])=>`<button class="pill ${weeklyFilter===k?'on':''}" onclick="setWeeklyFilter('${k}')">${l}<span class="n">${cnt(k)}</span></button>`).join('');
   document.getElementById('s-weekly').innerHTML =
     bannerHtml()
-    + ph('⚔ 今週の<span class="em">クエスト</span>', '5店舗に出撃（申込SS）→ 戦果報告（結果SS）。全店舗そろって 1,000G。')
+    + ph('⚔ 今週の<span class="em">クエスト</span>', `${venueFor(curMonth,curWeek)}店舗に出撃（申込SS）→ 戦果報告（結果SS）。全店舗そろって 1,000G。`)
     + `<div class="dq" style="margin-bottom:14px"><div class="dq-inner">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span style="font-size:10px;color:var(--text3);width:30px">つき</span><div class="filters" style="margin:0">${monthPills}</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span style="font-size:10px;color:var(--text3);width:30px">しゅう</span><div class="filters" style="margin:0">${weekPills}</div></div>
@@ -1266,7 +1269,7 @@ function renderWeekly(){
   renderWeeklyBody();
 }
 function renderWeeklyBody(){
-  const venue=STD_VENUE;
+  const venue=venueFor(curMonth,curWeek);
   const list=MEMBERS.filter(m=>!isRestricted(m)&&matchQ(m,weeklyQ)&&weeklyPass(m)).sort((a,b)=>(calcPriority(a)==='1:アクティブ'?0:1)-(calcPriority(b)==='1:アクティブ'?0:1));
   document.getElementById('weekly-body').innerHTML = list.length?list.map(m=>questRow(m,venue,true)).join(''):`<div class="empty"><div class="big">🔍</div>該当する冒険者がいません</div>`;
   const c=document.getElementById('weekly-count'); if(c) c.textContent=list.length+'名表示';
@@ -1277,7 +1280,7 @@ function renderWeeklyBody(){
           const apply=w.apply,isWon=!!w.won_date,rResult=w.restricted_result||'';
           return `<div class="q-row edit">
             <div class="q-name c-name"><b>${esc(m.line_name||'')}</b><span>${esc(m.name||'—')}</span><span class="badge b-ail" style="margin-top:4px">🛡 残${days}日（〜${rel}）</span></div>
-            <div class="c-apply"><div style="display:flex;align-items:center;gap:6px"><span style="font-size:10px;color:var(--text3)">申込</span><div class="stepper"><button onclick="stepApply(${m.id},-1)">−</button><input type="number" min="0" max="6" value="${apply!=null?apply:''}" onchange="setApply(${m.id},this.value)"><button onclick="stepApply(${m.id},1)">＋</button></div></div></div>
+            <div class="c-apply"><div style="display:flex;align-items:center;gap:6px"><span style="font-size:10px;color:var(--text3)">申込</span><div class="stepper"><button onclick="stepApply(${m.id},-1)">−</button><input type="number" min="0" max="7" value="${apply!=null?apply:''}" onchange="setApply(${m.id},this.value)"><button onclick="stepApply(${m.id},1)">＋</button></div></div></div>
             <div class="c-won" style="display:flex;gap:6px;align-items:center">
               ${isWon
                 ? `<span class="won-tag">📩 ${esc(w.won_shop||'当選')} <span class="x" onclick="clearWon(${m.id})">×</span></span>`
@@ -1326,13 +1329,13 @@ function onPartySearch(v){ partyQ=v; renderPartyBody(); }
 
 // ===== ゴールド管理 =====
 function renderGold(){
-  const venue=STD_VENUE;
+  const venue=venueFor(curMonth,curWeek);
   let totalStock=0,totalPaid=0,weekCount=0;
   MEMBERS.forEach(m=>{ totalStock+=Math.max(0,getStock(m.id)); totalPaid+=getPaidTotal(m.id);
     const w=getWk(curMonth,curWeek,m.id); if(w.result_ss&&!w.won_date&&w.apply!=null&&w.apply>=venue) weekCount++; });
   document.getElementById('s-gold').innerHTML =
     bannerHtml()
-    + ph('💰 ゴールド<span class="em">管理</span>', '報酬は当選時にまとめて受け渡し（1週 ＝ 出撃5/5 ＋ 戦果報告 で 1,000G）', `<button class="btn-mini" onclick="exportRewardCSV()">📥 報酬CSV</button>`)
+    + ph('💰 ゴールド<span class="em">管理</span>', `報酬は当選時にまとめて受け渡し（1週 ＝ 出撃${venue}/${venue} ＋ 戦果報告 で 1,000G）`, `<button class="btn-mini" onclick="exportRewardCSV()">📥 報酬CSV</button>`)
     + `<div class="grid3">
         ${statCard('未払いゴールド合計', totalStock.toLocaleString(),'G','受け渡し待ち','gold')}
         ${statCard('受け渡し済み累計', totalPaid.toLocaleString(),'G',`${PAYMENTS.length}件`,'green')}
@@ -1346,7 +1349,7 @@ function renderGold(){
   renderGoldBody(); renderPaymentHistory();
 }
 function renderGoldBody(){
-  const venue=STD_VENUE;
+  const venue=venueFor(curMonth,curWeek);
   const list=MEMBERS.map(m=>({...m,_acc:getAccruedReward(m.id),_paid:getPaidTotal(m.id),_stock:getStock(m.id)}))
     .filter(m=>(m._stock>0||m._paid>0)&&matchQ(m,goldQ)).sort((a,b)=>b._stock-a._stock);
   const body=list.length?list.map(m=>{
