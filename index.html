@@ -512,11 +512,12 @@ const SUPABASE_URL = 'https://ixwrecvoqvuzzvxsafvw.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml4d3JlY3ZvcXZ1enp2eHNhZnZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ2MTMwNjYsImV4cCI6MjA5MDE4OTA2Nn0.UCCEzORa6RhR0sNyXvqv4P8nEeoVF20r3f8oTyO7Xok';
 let supabaseClient = null;
 const STD_VENUE = 5;
-// 必要出撃店舗数：2026-10-21(水)の週から6店舗（三越日本橋が追加）。それより前の週は5店舗のまま＝過去週の報酬判定は変わらない
-const VENUE_6_FROM = '20261021';
+// 必要出撃店舗数：2026年10月 第4週（10/19週に出撃した分、結果発表 10/28(水)）から6店舗（三越日本橋が追加）。
+// 第3週（結果 10/21）までは5店舗のまま＝過去週の報酬判定は変わらない。週番号はその月の第N水曜（結果発表日）。
+const VENUE_6_FROM = '20261028';
 function venueFor(mo, wk){ return getSelectedWeekWednesday(mo, wk) >= VENUE_6_FROM ? 6 : STD_VENUE; }
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20261021; // デプロイのたびに増やす
+const APP_VERSION = 20261022; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
 let staleCode = false;
 let dataVersion = null, guardBusy = false; // 最後に確認したデータ更新番号／確認の二重実行防止
 function showStaleBanner(){
