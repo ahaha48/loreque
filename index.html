@@ -517,7 +517,7 @@ const STD_VENUE = 5;
 const VENUE_6_FROM = '20261028';
 function venueFor(mo, wk){ return getSelectedWeekWednesday(mo, wk) >= VENUE_6_FROM ? 6 : STD_VENUE; }
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20261022; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
+const APP_VERSION = 20261122; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
 let staleCode = false;
 let dataVersion = null, guardBusy = false; // 最後に確認したデータ更新番号／確認の二重実行防止
 function showStaleBanner(){
@@ -574,7 +574,7 @@ async function rtSync(){
 // ================================================================
 // データ（本番と同じ構造）
 // ================================================================
-const SHOPS = ['表参道','新宿','銀座本店','名古屋','大阪','日本橋'];
+const SHOPS = ['表参道','新宿','銀座本店','名古屋','大阪','横浜','日本橋'];
 let MEMBERS=[], WEEKLY={}, WIN_HISTORY=[], PURCHASE={}, STORE_PURCHASES=[], PAYMENTS=[];
 let curMonth=new Date().getMonth()+1, curWeek=1;
 let availableMonths=[new Date().getMonth()+1];
