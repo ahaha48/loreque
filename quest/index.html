@@ -514,10 +514,14 @@ let supabaseClient = null;
 const STD_VENUE = 5;
 // 必要出撃店舗数：2026年10月 第4週（10/19週に出撃した分、結果発表 10/28(水)）から6店舗（三越日本橋が追加）。
 // 第3週（結果 10/21）までは5店舗のまま＝過去週の報酬判定は変わらない。週番号はその月の第N水曜（結果発表日）。
+// 2026年12月 第5週（12/21週に出撃した分、結果発表 12/30(水)）から5店舗に戻る（そごう横浜店が対象外）。12月第4週（結果 12/23）までは6店舗のまま。
 const VENUE_6_FROM = '20261028';
-function venueFor(mo, wk){ return getSelectedWeekWednesday(mo, wk) >= VENUE_6_FROM ? 6 : STD_VENUE; }
+const VENUE_6_UNTIL = '20261230'; // この日付以降の週は5店舗
+// 年をまたいで過去の月を開いたとき（例：1月に12月を表示）は前年の週として判定する。4か月以上先の月は前年とみなす。
+function ruleWeekWednesday(mo, wk){ const now=new Date(); const year=(mo-(now.getMonth()+1)>3)?now.getFullYear()-1:now.getFullYear(); return getSelectedWeekWednesday(mo, wk, year); }
+function venueFor(mo, wk){ const d=ruleWeekWednesday(mo, wk); return (d >= VENUE_6_FROM && d < VENUE_6_UNTIL) ? 6 : STD_VENUE; }
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20261122; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
+const APP_VERSION = 20261227; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
 let staleCode = false;
 let dataVersion = null, guardBusy = false; // 最後に確認したデータ更新番号／確認の二重実行防止
 function showStaleBanner(){
@@ -691,8 +695,8 @@ function thisWeekWednesday(){
   const wed=new Date(d); wed.setDate(d.getDate()+diff);
   return `${wed.getFullYear()}${String(wed.getMonth()+1).padStart(2,'0')}${String(wed.getDate()).padStart(2,'0')}`;
 }
-function getSelectedWeekWednesday(month,weekNum){
-  const year=new Date().getFullYear(),firstDow=new Date(year,month-1,1).getDay();
+function getSelectedWeekWednesday(month,weekNum,yearOverride){
+  const year=yearOverride||new Date().getFullYear(),firstDow=new Date(year,month-1,1).getDay();
   const wedDate=1+((3-firstDow+7)%7)+(weekNum-1)*7;
   const wed=new Date(year,month-1,wedDate); if(wed.getMonth()!==month-1) wed.setDate(wed.getDate()-7);
   return `${wed.getFullYear()}${String(wed.getMonth()+1).padStart(2,'0')}${String(wed.getDate()).padStart(2,'0')}`;
