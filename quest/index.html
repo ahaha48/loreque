@@ -517,11 +517,17 @@ const STD_VENUE = 5;
 // 2026年12月 第5週（12/21週に出撃した分、結果発表 12/30(水)）から5店舗に戻る（そごう横浜店が対象外）。12月第4週（結果 12/23）までは6店舗のまま。
 const VENUE_6_FROM = '20261028';
 const VENUE_6_UNTIL = '20261230'; // この日付以降の週は5店舗
-// 年をまたいで過去の月を開いたとき（例：1月に12月を表示）は前年の週として判定する。4か月以上先の月は前年とみなす。
-function ruleWeekWednesday(mo, wk){ const now=new Date(); const year=(mo-(now.getMonth()+1)>3)?now.getFullYear()-1:now.getFullYear(); return getSelectedWeekWednesday(mo, wk, year); }
+// 月は「通し番号」で持つ：1〜12＝2026年1〜12月、13＝2027年1月、14＝2027年2月 …（DBの month 列にもこの番号が入る）。
+// 週データに年の列が無いため、年をまたいでも (月,週) のキーが前年と重ならないようにする。前後比較（mo*10+wk）もそのまま成り立つ。
+const MONTH_BASE_YEAR = 2026;
+function moYear(mo){ return MONTH_BASE_YEAR + Math.floor((mo-1)/12); }
+function moNum(mo){ return ((mo-1)%12)+1; }
+function moLabel(mo){ mo=parseInt(mo); if(!(mo>=1)) return '—'; return mo<=12 ? `${mo}月` : `${moYear(mo)}年${moNum(mo)}月`; }
+function moIndexOfDate(d){ return (d.getFullYear()-MONTH_BASE_YEAR)*12 + d.getMonth()+1; }
+function ruleWeekWednesday(mo, wk){ return getSelectedWeekWednesday(mo, wk); }
 function venueFor(mo, wk){ const d=ruleWeekWednesday(mo, wk); return (d >= VENUE_6_FROM && d < VENUE_6_UNTIL) ? 6 : STD_VENUE; }
 // ===== バージョンガード（古いタブが新版デプロイ後に上書きするのを防ぐ＝楽観ロック）=====
-const APP_VERSION = 20261227; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
+const APP_VERSION = 20261229; // デプロイのたびに増やす（単調増加の整数。日付とは1日ずれてよい）
 let staleCode = false;
 let dataVersion = null, guardBusy = false; // 最後に確認したデータ更新番号／確認の二重実行防止
 function showStaleBanner(){
@@ -580,8 +586,8 @@ async function rtSync(){
 // ================================================================
 const SHOPS = ['表参道','新宿','銀座本店','名古屋','大阪','横浜','日本橋'];
 let MEMBERS=[], WEEKLY={}, WIN_HISTORY=[], PURCHASE={}, STORE_PURCHASES=[], PAYMENTS=[];
-let curMonth=new Date().getMonth()+1, curWeek=1;
-let availableMonths=[new Date().getMonth()+1];
+let curMonth=moIndexOfDate(new Date()), curWeek=1;
+let availableMonths=[moIndexOfDate(new Date())];
 
 // 画面ごとのフィルタ状態・検索キーワード
 let partyFilter='all', weeklyFilter='all', hallFilter='thisweek';
@@ -679,7 +685,7 @@ function winnersPanelHtml(mo,wk,title){
   const inner = winners.length
     ? `<div class="winners">${winners.map(w=>`<div class="winner-card"><span class="c">👑</span><div><b>${esc(w.line_name||w.name||'冒険者')}</b><small>${esc(w.shop||'討伐')}・${fmtDate(w.won_date)}</small></div></div>`).join('')}</div>`
     : `<div style="color:var(--text3);font-size:13px;padding:6px 2px">この週はまだ討伐者（当選者）がいません。</div>`;
-  return `<div class="dq" style="margin-bottom:16px"><div class="dq-inner"><div class="dq-head"><span class="t"><span class="pix">${title}</span></span><span class="r">${mo}月 第${wk}週 ／ ${winners.length}名</span></div>${inner}</div></div>`;
+  return `<div class="dq" style="margin-bottom:16px"><div class="dq-inner"><div class="dq-head"><span class="t"><span class="pix">${title}</span></span><span class="r">${moLabel(mo)} 第${wk}週 ／ ${winners.length}名</span></div>${inner}</div></div>`;
 }
 
 // ================================================================
@@ -695,8 +701,8 @@ function thisWeekWednesday(){
   const wed=new Date(d); wed.setDate(d.getDate()+diff);
   return `${wed.getFullYear()}${String(wed.getMonth()+1).padStart(2,'0')}${String(wed.getDate()).padStart(2,'0')}`;
 }
-function getSelectedWeekWednesday(month,weekNum,yearOverride){
-  const year=yearOverride||new Date().getFullYear(),firstDow=new Date(year,month-1,1).getDay();
+function getSelectedWeekWednesday(monthIdx,weekNum){
+  const year=moYear(monthIdx),month=moNum(monthIdx),firstDow=new Date(year,month-1,1).getDay();
   const wedDate=1+((3-firstDow+7)%7)+(weekNum-1)*7;
   const wed=new Date(year,month-1,wedDate); if(wed.getMonth()!==month-1) wed.setDate(wed.getDate()-7);
   return `${wed.getFullYear()}${String(wed.getMonth()+1).padStart(2,'0')}${String(wed.getDate()).padStart(2,'0')}`;
@@ -1003,10 +1009,10 @@ function exportMemberCSV(){
 
 // ===== 月の追加 =====
 function addMonthQuest(){
-  const next=Math.max(...availableMonths)+1;
-  if(next>12){ toast('⚠ 12月以降は追加できません'); return; }
+  const next=Math.max(...availableMonths)+1; // 12月の次は 13＝翌年1月
+  if(next>moIndexOfDate(new Date())+1){ toast('⚠ 追加できるのは来月分までです'); return; } // 押し間違いで先の月が増え続けないように
   if(!availableMonths.includes(next)){ availableMonths.push(next); availableMonths.sort((a,b)=>a-b); }
-  curMonth=next; sbConfig(); localSnapshot(); renderWeekly(); toast(`✓ ${next}月を追加しました`);
+  curMonth=next; sbConfig(); localSnapshot(); renderWeekly(); toast(`✓ ${moLabel(next)}を追加しました`);
 }
 // ===== 購入管理・店舗買付 =====
 function renderPurchase(){
@@ -1157,23 +1163,23 @@ function renderHome(){
   const delta=apPrev!=null?apCur-apPrev:null;
   const deltaStr=delta==null?'—':(delta>0?'▲+'+delta:delta<0?'▼'+delta:'±0');
   const deltaCls=delta==null?'gold':(delta>0?'green':delta<0?'red':'gold');
-  const deltaSub=prev?`前週(${prev.mo}/${prev.wk}) ${apPrev}名 → 今週 ${apCur}名`:'前週データなし';
-  const prevSub=prev?`${prev.mo}月 第${prev.wk}週`:'前週データなし';
+  const deltaSub=prev?`前週(${moNum(prev.mo)}/${prev.wk}) ${apPrev}名 → 今週 ${apCur}名`:'前週データなし';
+  const prevSub=prev?`${moLabel(prev.mo)} 第${prev.wk}週`:'前週データなし';
   const rows=MEMBERS.filter(m=>!isRestricted(m))
     .sort((a,b)=>(calcPriority(a)==='1:アクティブ'?0:1)-(calcPriority(b)==='1:アクティブ'?0:1))
     .slice(0,6).map(m=>questRow(m,venue)).join('') || emptyParty();
 
   document.getElementById('s-home').innerHTML =
     bannerHtml()
-    + ph('🏰 冒険者<span class="em">ギルド本部</span>', `ロレックスを求めし者たちの拠点　／　${curMonth}月 第${curWeek}週`,
+    + ph('🏰 冒険者<span class="em">ギルド本部</span>', `ロレックスを求めし者たちの拠点　／　${moLabel(curMonth)} 第${curWeek}週`,
         `<button class="btn btn-gold" onclick="demoWin()">✨ 当選演出を見る</button>`)
     + winnersPanelHtml(curMonth,curWeek,'🎉 今週の討伐者（当選者）')
-    + `<div style="font-size:12px;color:var(--text2);margin:2px 2px 10px;font-weight:500">📊 今週のうごき（${curMonth}月 第${curWeek}週）</div>`
+    + `<div style="font-size:12px;color:var(--text2);margin:2px 2px 10px;font-weight:500">📊 今週のうごき（${moLabel(curMonth)} 第${curWeek}週）</div>`
     + `<div class="grid4">
-        ${statCard('📨 今週の応募者数', apCur,'名',`${curMonth}月 第${curWeek}週・1店舗以上の申込`,'gold')}
+        ${statCard('📨 今週の応募者数', apCur,'名',`${moLabel(curMonth)} 第${curWeek}週・1店舗以上の申込`,'gold')}
         ${statCard('📈 応募者 前週比', deltaStr,'',deltaSub,deltaCls)}
         ${statCard('📋 先週の結果報告数', rrPrev==null?'—':rrPrev,'名',prevSub,'green')}
-        ${statCard('🏆 今週の当選者数', winners.length,'名',`${curMonth}月 第${curWeek}週`,'red')}
+        ${statCard('🏆 今週の当選者数', winners.length,'名',`${moLabel(curMonth)} 第${curWeek}週`,'red')}
       </div>`
     + `<div class="grid4">
         ${statCard('💰 未払いゴールド', totalStock.toLocaleString(),'G',`受け渡し待ち ${MEMBERS.filter(m=>getStock(m.id)>0).length}名`,'gold')}
@@ -1254,7 +1260,7 @@ function weeklyPass(m){ if(weeklyFilter==='all') return true; const c=weeklyCat(
   if(weeklyFilter==='sswait') return c==='sswait'; if(weeklyFilter==='part') return c==='part'||c==='ssna'; return c===weeklyFilter; }
 const WEEKLY_DEFS=[['all','全員'],['reward','✦報酬対象'],['sswait','戦果報告待ち'],['won','👑討伐'],['part','出撃中(未達)'],['none','未出撃']];
 function renderWeekly(){
-  const monthPills=availableMonths.map(mo=>`<button class="pill ${mo===curMonth?'on':''}" onclick="setMonth(${mo})">${mo}月</button>`).join('')+`<button class="pill" onclick="addMonthQuest()" style="border-style:dashed">＋月</button>`;
+  const monthPills=availableMonths.map(mo=>`<button class="pill ${mo===curMonth?'on':''}" onclick="setMonth(${mo})">${moLabel(mo)}</button>`).join('')+`<button class="pill" onclick="addMonthQuest()" style="border-style:dashed">＋月</button>`;
   const weekPills=[1,2,3,4,5].map(wk=>`<button class="pill ${wk===curWeek?'on':''}" onclick="setWeek(${wk})">第${wk}週</button>`).join('');
   const normal=MEMBERS.filter(m=>!isRestricted(m));
   const cnt=key=>key==='all'?normal.length:normal.filter(m=>{const c=weeklyCat(m); return key==='sswait'?(c==='sswait'):key==='part'?(c==='part'||c==='ssna'):c===key;}).length;
@@ -1269,7 +1275,7 @@ function renderWeekly(){
     + winnersPanelHtml(curMonth,curWeek,'🎉 この週の討伐者（当選者）')
     + `<input id="weekly-q" class="qsearch" value="${esc(weeklyQ)}" oninput="onWeeklySearch(this.value)" placeholder="🔍 LINE名・氏名で検索">
       <div class="filters">${filters}</div>
-      <div class="dq"><div class="dq-inner"><div class="dq-head"><span class="t"><span class="pix">${curMonth}月 第${curWeek}週</span></span><span class="r" id="weekly-count"></span></div><div id="weekly-body"></div></div></div>
+      <div class="dq"><div class="dq-inner"><div class="dq-head"><span class="t"><span class="pix">${moLabel(curMonth)} 第${curWeek}週</span></span><span class="r" id="weekly-count"></span></div><div id="weekly-body"></div></div></div>
       <div id="weekly-rest"></div>`;
   renderWeeklyBody();
 }
@@ -1375,8 +1381,8 @@ function onGoldSearch(v){ goldQ=v; renderGoldBody(); }
 function renderHall(){
   // 稼働月（availableMonths）＋当選のある月 をすべて選べるようにする（5月→5月の当選者…）
   const months=[...new Set([...availableMonths, ...WIN_HISTORY.map(w=>w.month)].filter(x=>x!=null))].sort((a,b)=>b-a);
-  const tabs=[['thisweek',`今週（${curMonth}月第${curWeek}週）`]]
-    .concat(months.map(mo=>[String(mo),`${mo}月`]))
+  const tabs=[['thisweek',`今週（${moLabel(curMonth)}第${curWeek}週）`]]
+    .concat(months.map(mo=>[String(mo),moLabel(mo)]))
     .concat([['all','全期間']]);
   const tabHtml=tabs.map(([k,l])=>`<button class="pill ${hallFilter===k?'on':''}" onclick="setHallFilter('${k}')">${l}<span class="n">${hallCount(k)}</span></button>`).join('');
   document.getElementById('s-hall').innerHTML =
@@ -1401,7 +1407,7 @@ function renderHallBody(){
       <td data-label="討伐日">${fmtDate(w.won_date)}</td>
       <td data-label="冒険者"><b>${esc(w.line_name||'')}</b><div style="font-size:11px;color:var(--text3)">${esc(w.name||'—')}</div></td>
       <td data-label="ドロップ"><span class="badge b-drop">👑 ${esc(w.shop||'討伐')}</span></td>
-      <td data-label="討伐回数" class="mono" style="color:var(--text2)">${w.win_num?w.win_num+'回目':(w.month?`${w.month}月`:'—')}</td>
+      <td data-label="討伐回数" class="mono" style="color:var(--text2)">${w.win_num?w.win_num+'回目':(w.month?moLabel(w.month):'—')}</td>
       <td data-label="ストック残" class="g">${stock>0?stock.toLocaleString()+'G':'—'}</td>
       <td data-label="操作"><button class="btn-mini" onclick="openEditWonDate(${w.member_id},${w.month||0},${w.week||0})">✎ 日付</button></td>
     </tr>`; }).join(''):`<tr><td><div class="empty"><div class="big">🗡</div>${hallFilter==='thisweek'?'今週はまだ討伐者がいません':(hallQ?'該当する当選者がいません':'この期間の討伐記録はありません')}</div></td></tr>`;
@@ -1688,6 +1694,8 @@ async function loadFromSupabase(){
     PAYMENTS.length=0; (pays||[]).forEach(p=>PAYMENTS.push(p));
     if(config){ curMonth=config.cur_month||curMonth; curWeek=config.cur_week||curWeek; if(config.available_months) availableMonths=config.available_months; }
     if(!availableMonths.includes(curMonth)){ availableMonths.push(curMonth); availableMonths.sort((a,b)=>a-b); }
+    // 週次データがある月は必ず選択肢に出す（月の一覧が別端末の古い一覧で上書きされても、データのある月は消えない）
+    { let added=false; Object.keys(WEEKLY).forEach(k=>{ const mo=parseInt(k.split('-')[0]); if(mo>=1&&!availableMonths.includes(mo)){ availableMonths.push(mo); added=true; } }); if(added) availableMonths.sort((a,b)=>a-b); }
     reconcileWinHistory(); // 当選履歴が週次データより欠けていれば読込時に自動補完（表示を即修復）
     return true;
   }catch(err){ console.warn('Supabase読み込みエラー:',err); return false; }
